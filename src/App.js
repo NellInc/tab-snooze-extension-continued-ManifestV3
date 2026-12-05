@@ -2,21 +2,21 @@ import 'sanitize.css';
 import React, { Component } from 'react';
 import { muiTheme, styledComponentsTheme } from './theme';
 import GlobalStyles from './GlobalStyles';
-import { ThemeProvider } from 'styled-components';
-import MuiThemeProvider from '@material-ui/core/styles/MuiThemeProvider';
+import { ThemeProvider as StyledThemeProvider } from 'styled-components';
+import { ThemeProvider } from '@mui/material/styles';
 import Router from './Router';
 
 class App extends Component {
   render() {
     return (
-      <MuiThemeProvider theme={muiTheme}>
-        <ThemeProvider theme={styledComponentsTheme}>
+      <ThemeProvider theme={muiTheme}>
+        <StyledThemeProvider theme={styledComponentsTheme}>
           <React.Fragment>
             <GlobalStyles />
             <Router />
           </React.Fragment>
-        </ThemeProvider>
-      </MuiThemeProvider>
+        </StyledThemeProvider>
+      </ThemeProvider>
     );
   }
 }

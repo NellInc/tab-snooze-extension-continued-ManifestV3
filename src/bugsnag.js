@@ -1,43 +1,40 @@
-// // @flow
+// @flow
+// Bugsnag is disabled for Manifest V3 service worker compatibility.
+// This module provides a stub ErrorBoundary to avoid breaking the app.
 
-// import bugsnag from '@bugsnag/js';
-// import bugsnagReact from '@bugsnag/plugin-react';
-// import React from 'react';
-// import {
-//   APP_VERSION,
-//   isBackgroundScript,
-//   IS_BETA,
-// } from './core/utils';
+import React, { Component } from 'react';
 
-// // init bug monitoring
-// const bugsnagClient = bugsnag({
-//   apiKey: process.env.REACT_APP_BUGSNAG_API_KEY,
-//   autoCaptureSessions: false,
-//   appVersion: APP_VERSION,
-//   appType: 'extension',
-//   notifyReleaseStages: ['production', 'staging'],
-//   releaseStage: IS_BETA ? 'staging' : process.env.NODE_ENV,
+type Props = {
+  children: React$Node,
+};
 
-//   beforeSend: function(report) {
-//     report.stacktrace.forEach(
-//       stackItem =>
-//         (stackItem.file = stackItem.file.replace(
-//           /chrome-extension:/g,
-//           'chromeextension:'
-//         ))
-//     );
-//   },
-// });
-// bugsnagClient.context = isBackgroundScript()
-//   ? 'extension/background'
-//   : 'extension/foreground';
+type State = {
+  hasError: boolean,
+};
 
-// // Uncomment for testing:
-// // bugsnagClient.notify(new Error('Hello'));
+// Simple ErrorBoundary replacement that logs errors to console
+export class ErrorBoundary extends Component<Props, State> {
+  state = { hasError: false };
 
-// bugsnagClient.use(bugsnagReact, React);
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
 
-// // wrap your entire app tree in the ErrorBoundary provided
-// export const ErrorBoundary = bugsnagClient.getPlugin('react');
+  componentDidCatch(error: Error, errorInfo: { componentStack: string }) {
+    console.error('ErrorBoundary caught an error:', error, errorInfo);
+  }
 
-// export default bugsnagClient;
+  render() {
+    if (this.state.hasError) {
+      return <div>Something went wrong.</div>;
+    }
+    return this.props.children;
+  }
+}
+
+// Stub bugsnag client that does nothing
+const bugsnagClient = {
+  notify: (error: Error) => console.error('Error:', error),
+};
+
+export default bugsnagClient;

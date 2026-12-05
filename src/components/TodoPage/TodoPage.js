@@ -3,14 +3,13 @@
 import React, { Component, Fragment } from 'react';
 import styled, { css } from 'styled-components';
 import ContentEditable from 'react-contenteditable';
-import queryString from 'query-string';
 import { TODO_PATH } from '../../paths';
-import Fade from '@material-ui/core/Fade';
-import Grow from '@material-ui/core/Grow';
-import IconButton from '@material-ui/core/IconButton';
+import Fade from '@mui/material/Fade';
+import Grow from '@mui/material/Grow';
+import IconButton from '@mui/material/IconButton';
 import { track, EVENTS } from '../../core/analytics';
-import Paper from '@material-ui/core/Paper';
-import Popper from '@material-ui/core/Popper';
+import Paper from '@mui/material/Paper';
+import Popper from '@mui/material/Popper';
 import SnoozePanel from '../SnoozePanel';
 import sanitizeHtml from 'sanitize-html';
 
@@ -62,24 +61,21 @@ export default class TodoPage extends Component<Props, State> {
 
     this.props.history.replace({
       pathname: TODO_PATH,
-      search:
-        '?' +
-        queryString.stringify({
-          color: colorIndex,
-          text: text,
-        }),
+      search: (() => {
+        const params = new URLSearchParams();
+        params.set('color', String(colorIndex));
+        params.set('text', text);
+        return `?${params.toString()}`;
+      })(),
     });
   }
 
   getTextAndColorFromUrl() {
     const { location } = this.props;
 
-    let { text, color: colorIndexStr } = queryString.parse(
-      location.search,
-      {
-        ignoreQueryPrefix: true,
-      }
-    );
+    const params = new URLSearchParams(location.search);
+    let text = params.get('text');
+    const colorIndexStr = params.get('color');
 
     let colorIndex;
 

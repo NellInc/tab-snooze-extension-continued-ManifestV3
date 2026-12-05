@@ -1,9 +1,9 @@
 // @flow
 import type { WakeupTimeRange } from './wakeupTimeRanges';
-import moment from 'moment';
+import dayjs from '../../core/dayjs';
 import { ordinalNum } from '../../core/utils';
 import React, { Fragment } from 'react';
-import RefreshIcon from '@material-ui/icons/Refresh';
+import RefreshIcon from '@mui/icons-material/Refresh';
 
 export function formatWakeupDescription(
   timeRange: WakeupTimeRange,
@@ -27,7 +27,7 @@ function formatWakeupTime(
   timeRange: WakeupTimeRange,
   tab: SnoozedTab
 ) {
-  const date = moment(tab.when);
+  const date = dayjs(tab.when);
   const { dateFormat } = timeRange;
 
   if (dateFormat) {
@@ -46,14 +46,14 @@ function formatWakeupPeriod(tab: SnoozedTab) {
   }
 
   const period = tab.period;
-  const hourText = moment(tab.when).format('h:mm a');
+  const hourText = dayjs(tab.when).format('h:mm a');
 
   if (period.type === 'daily') {
     return 'Every day at ' + hourText;
   }
 
   if (period.type === 'weekly') {
-    const weekdayNames = moment.weekdaysShort();
+    const weekdayNames = dayjs.weekdaysShort();
     const weekdaysText = period.days
       .map(dayIndex => weekdayNames[dayIndex])
       .join(', ');
@@ -68,7 +68,7 @@ function formatWakeupPeriod(tab: SnoozedTab) {
   if (period.type === 'yearly') {
     return (
       'Every year on ' +
-      moment.monthsShort()[period.date[0]] +
+      dayjs.monthsShort()[period.date[0]] +
       ' ' +
       ordinalNum(period.date[1] + 1) +
       ' at ' +

@@ -2,7 +2,7 @@
 import React from 'react';
 import styled from 'styled-components';
 
-export default (props: { white: boolean }) => (
+const ProCornerRibbon = (props: { white: boolean }) => (
   <Ribbon white={props.white}>PRO</Ribbon>
 );
 
@@ -22,3 +22,5 @@ const Ribbon = styled.div`
   left: auto;
   transform: rotate(45deg);
 `;
+
+export default ProCornerRibbon;

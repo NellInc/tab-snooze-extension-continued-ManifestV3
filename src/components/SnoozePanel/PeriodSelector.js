@@ -1,9 +1,9 @@
 // @flow
 import React, { Component, Fragment } from 'react';
 import styled from 'styled-components';
-import moment from 'moment';
+import dayjs from '../../core/dayjs';
 import SnoozeModal from './SnoozeModal';
-import Collapse from '@material-ui/core/Collapse';
+import Collapse from '@mui/material/Collapse';
 import {
   WeekdayOptions,
   HourOptions,
@@ -35,8 +35,8 @@ export default class PeriodSelector extends Component<Props, State> {
       // init with some values
       periodType: 'weekly',
       selectedHour: 9, // TODO: change this
-      selectedMonth: moment().month(),
-      selectedDay: moment().date() - 1, // date() counts from 1, 2 ...
+      selectedMonth: dayjs().month(),
+      selectedDay: dayjs().date() - 1, // date() counts from 1, 2 ...
       selectedWeekdays: [
         false,
         false,
@@ -49,7 +49,7 @@ export default class PeriodSelector extends Component<Props, State> {
     };
 
     // auto select current day in the week
-    this.state.selectedWeekdays[moment().weekday()] = true;
+    this.state.selectedWeekdays[dayjs().weekday()] = true;
   }
 
   onSnoozeClicked() {

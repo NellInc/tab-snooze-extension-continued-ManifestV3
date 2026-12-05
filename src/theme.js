@@ -1,4 +1,4 @@
-import { createMuiTheme } from '@material-ui/core/styles';
+import { createTheme } from '@mui/material/styles';
 
 // Styled Components theme (passed via context to prop.theme)
 // export const styledComponentsTheme = {
@@ -60,35 +60,26 @@ export const styledComponentsTheme = {
 };
 
 // Material UI Theme
-export const muiTheme = createMuiTheme({
+export const muiTheme = createTheme({
   palette: {
-    primary: { main: '#21c1f4' }, // styledComponentsTheme.primary
-    // secondary: green,
-  },
-  ripple: {
-    color: '#fff',
+    primary: { main: '#21c1f4' },
   },
   typography: {
-    useNextVariants: true,
-
-    // Tell Material-UI what's the font-size on the html element is.
     htmlFontSize: 10,
   },
-
-  overrides: {
-    // ripple: {
-    //   color: '#fff',
-    // },
-    // Name of the component ⚛️ / style sheet
+  components: {
     MuiToolbar: {
-      root: {
-        height: 68,
+      styleOverrides: {
+        root: {
+          height: 68,
+        },
       },
     },
-
     MuiButton: {
-      root: {
-        color: 'white',
+      styleOverrides: {
+        root: {
+          color: 'white',
+        },
       },
     },
   },

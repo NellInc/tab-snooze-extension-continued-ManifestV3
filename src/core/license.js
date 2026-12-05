@@ -1,6 +1,6 @@
 // @flow
 import { getSettings, saveSettings } from './settings';
-import moment from 'moment';
+import dayjs from './dayjs';
 
 // export const IS_PRO_PRODUCT_VISIBLE = true;
 export const FREE_WEEKLY_SNOOZE_COUNT = 20;
@@ -49,7 +49,7 @@ export async function incrementWeeklyUsage(): Promise<void> {
   const { weeklyUsage } = await getSettings();
   let weeklyUsageCount = weeklyUsage.usageCount;
 
-  if (weeklyUsage.weekNumber !== moment().week()) {
+  if (weeklyUsage.weekNumber !== dayjs().week()) {
     weeklyUsageCount = 0;
   }
 
@@ -57,7 +57,7 @@ export async function incrementWeeklyUsage(): Promise<void> {
 
   return saveSettings({
     weeklyUsage: {
-      weekNumber: moment().week(),
+      weekNumber: dayjs().week(),
       usageCount: weeklyUsageCount,
     },
   });
@@ -72,7 +72,7 @@ export async function isOverFreeWeeklyQuota(): Promise<boolean> {
     return false; // never over quota
   }
 
-  if (weeklyUsage.weekNumber !== moment().week()) {
+  if (weeklyUsage.weekNumber !== dayjs().week()) {
     weeklyUsageCount = 0;
   }
 

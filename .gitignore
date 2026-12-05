@@ -27,3 +27,8 @@ yarn-error.log*
 /dist
 
 .dependencygraph/
+
+# Prevent committing environment secrets
+.env
+.env.development
+.env.production

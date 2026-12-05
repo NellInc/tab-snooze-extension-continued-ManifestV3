@@ -2,7 +2,6 @@
 import mixpanel from 'mixpanel-browser';
 import { getSnoozedTabs } from './storage';
 import { APP_VERSION } from './utils';
-import qs from 'query-string';
 
 export const EVENTS = {
   EXT_INSTALLED: 'Extension Install',
@@ -97,5 +96,13 @@ export function track(eventName: string, properties?: Object = {}) {
 export function addTrackingIdToUrl(url: string) {
   const tid = mixpanel.get_distinct_id();
 
-  return `${url}?${qs.stringify({ tid })}`;
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('tid', tid);
+    return parsed.toString();
+  } catch (error) {
+    // Fallback for unexpected/relative URLs.
+    const sep = url.includes('?') ? '&' : '?';
+    return `${url}${sep}tid=${encodeURIComponent(tid)}`;
+  }
 }

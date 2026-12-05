@@ -2,7 +2,7 @@
 import { getSnoozedTabs } from './storage';
 import { styledComponentsTheme } from '../theme';
 import { getSettings } from './settings';
-import moment from 'moment';
+import dayjs from './dayjs';
 
 // Adding chrome manually to global scope, for ESLint
 /* global chrome */
@@ -34,7 +34,7 @@ export async function updateBadge() {
     snoozedCount = '';
   } else if (badge === BADGE_DUE_TODAY) {
     snoozedCount = snoozedTabs.filter(
-      tab => moment(tab.when) < moment().endOf('day')
+      tab => dayjs(tab.when).isBefore(dayjs().endOf('day'))
     ).length;
   } else {
     snoozedCount = snoozedTabs.length;
@@ -45,9 +45,10 @@ export async function updateBadge() {
     snoozedCount = '';
   }
 
-  chrome.browserAction.setBadgeBackgroundColor({
+  // Use chrome.action for Manifest V3 (chrome.browserAction is deprecated)
+  chrome.action.setBadgeBackgroundColor({
     color: styledComponentsTheme.primary,
   });
 
-  chrome.browserAction.setBadgeText({ text: '' + snoozedCount });
+  chrome.action.setBadgeText({ text: '' + snoozedCount });
 }

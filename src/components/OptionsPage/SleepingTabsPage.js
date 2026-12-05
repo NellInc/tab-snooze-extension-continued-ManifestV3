@@ -1,23 +1,22 @@
 // @flow
 import type { WakeupTimeRange } from './wakeupTimeRanges';
 import React, { Component, Fragment } from 'react';
-import { Helmet } from 'react-helmet';
-import { withStyles } from '@material-ui/core/styles';
+import { withStyles } from '@mui/material/styles';
 import styled from 'styled-components';
 import { wakeupTabs, deleteSnoozedTabs } from '../../core/wakeup';
 import { getSleepingTabByWakeupGroups } from './groupSleepingTabs';
 import { formatWakeupDescription } from './formatWakeupDescription';
-import List from '@material-ui/core/List';
-import ListItem from '@material-ui/core/ListItem';
-import ListItemText from '@material-ui/core/ListItemText';
-import ListSubheader from '@material-ui/core/ListSubheader';
-import IconButton from '@material-ui/core/IconButton';
-import HotelIcon from '@material-ui/icons/Hotel';
-import ListItemSecondaryAction from '@material-ui/core/ListItemSecondaryAction';
-import Zoom from '@material-ui/core/Zoom';
-import Fab from '@material-ui/core/Fab';
-import AddIcon from '@material-ui/icons/Add';
-import DeleteIcon from '@material-ui/icons/Delete';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import ListItemText from '@mui/material/ListItemText';
+import ListSubheader from '@mui/material/ListSubheader';
+import IconButton from '@mui/material/IconButton';
+import HotelIcon from '@mui/icons-material/Hotel';
+import ListItemSecondaryAction from '@mui/material/ListItemSecondaryAction';
+import Zoom from '@mui/material/Zoom';
+import Fab from '@mui/material/Fab';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
 import { Link } from 'react-router-dom';
 import { TODO_PATH } from '../../paths';
 import { track, EVENTS } from '../../core/analytics';
@@ -39,14 +38,14 @@ type State = {
 
 const styles = theme => ({
   list: {
-    marginBottom: theme.spacing.unit * 2,
+    marginBottom: theme.spacing(2),
   },
   subHeader: {
     backgroundColor: theme.palette.background.paper,
-    paddingLeft: theme.spacing.unit * 3,
+    paddingLeft: theme.spacing(3),
   },
   listItemRoot: {
-    paddingLeft: theme.spacing.unit * 3,
+    paddingLeft: theme.spacing(3),
   },
   listItemContainer: {
     '&:hover $deleteBtn': {
@@ -56,13 +55,13 @@ const styles = theme => ({
   deleteBtn: {
     transition: 'opacity 0.2s',
     opacity: 0,
-    marginRight: theme.spacing.unit * 2,
+    marginRight: theme.spacing(2),
   },
   fabButton: {
     zIndex: 100,
     position: 'fixed',
-    bottom: theme.spacing.unit * 3,
-    right: theme.spacing.unit * 3,
+    bottom: theme.spacing(3),
+    right: theme.spacing(3),
   },
 });
 
@@ -84,6 +83,7 @@ class SleepingTabsPage extends Component<Props, State> {
 
   componentDidMount() {
     track(EVENTS.SLEEPING_TABS_VIEW);
+    document.title = 'Sleeping Tabs - Tab Snooze';
   }
 
   componentWillUnmount() {
@@ -177,9 +177,6 @@ class SleepingTabsPage extends Component<Props, State> {
 
     return (
       <Root>
-        <Helmet>
-          <title>Sleeping Tabs - Tab Snooze</title>
-        </Helmet>
         {visibleTabGroups.length > 0 ? (
           <List className={classes.list}>
             {visibleTabGroups.map(this.renderTabGroup.bind(this))}

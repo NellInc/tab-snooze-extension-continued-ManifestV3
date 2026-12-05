@@ -3,7 +3,7 @@ import React, { Fragment } from 'react';
 import styled from 'styled-components';
 import Button from '../SnoozePanel/Button';
 
-export default (props: { combo: string, onClick: () => void }) => (
+const KeyCombo = (props: { combo: string, onClick: () => void }) => (
   <Root onClick={props.onClick}>
     {props.combo
       ? splitKeys(props.combo).map((key, index) => (
@@ -52,3 +52,5 @@ const Plus = styled.div`
   display: inline-block;
   margin: 0 4px;
 `;
+
+export default KeyCombo;

@@ -11,20 +11,39 @@ import {
 } from '../../paths';
 import { createTab, APP_VERSION } from '../../core/utils';
 import TSDialog from './TSDialog';
-import BugIcon from '@material-ui/icons/BugReport';
-import SchoolIcon from '@material-ui/icons/School';
-import StarIcon from '@material-ui/icons/Star';
-import TextIcon from '@material-ui/icons/Textsms';
-import ChangelogIcon from '@material-ui/icons/ImportContacts';
-import List from '@material-ui/core/List';
-import ListItem from '@material-ui/core/ListItem';
-import ListItemText from '@material-ui/core/ListItemText';
-import ListItemIcon from '@material-ui/core/ListItemIcon';
-import { Helmet } from 'react-helmet';
+import BugIcon from '@mui/icons-material/BugReport';
+import SchoolIcon from '@mui/icons-material/School';
+import StarIcon from '@mui/icons-material/Star';
+import TextIcon from '@mui/icons-material/Textsms';
+import ChangelogIcon from '@mui/icons-material/ImportContacts';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import ListItemText from '@mui/material/ListItemText';
+import ListItemIcon from '@mui/material/ListItemIcon';
 
 export default class BetaDialog extends Component<{}> {
+  previousFaviconHref: ?string;
+
   static open() {
     createTab(BETA_PATH);
+  }
+
+  componentDidMount() {
+    const faviconEl = document.getElementById('faviconEl');
+    if (faviconEl instanceof HTMLLinkElement) {
+      this.previousFaviconHref = faviconEl.getAttribute('href');
+      faviconEl.setAttribute('href', '/images/beta_extension_icon_128.png');
+    }
+  }
+
+  componentWillUnmount() {
+    const faviconEl = document.getElementById('faviconEl');
+    if (
+      faviconEl instanceof HTMLLinkElement &&
+      this.previousFaviconHref
+    ) {
+      faviconEl.setAttribute('href', this.previousFaviconHref);
+    }
   }
 
   render() {
@@ -71,13 +90,6 @@ export default class BetaDialog extends Component<{}> {
         closeBtnText={null}
       >
         <Root>
-          <Helmet>
-            {/* Put the beta icon favicon */}
-            <link
-              rel="icon"
-              href="/images/beta_extension_icon_128.png"
-            />
-          </Helmet>
           <List>
             {ITEMS.map((item, index) => (
               <ListItem

@@ -1,15 +1,14 @@
 // @flow
 import chromep from 'chrome-promise';
 import { BADGE_HIDDEN } from './badge';
-// import { exposeFunctionForDebug } from './utils';
 
 export const STORAGE_KEY_SETTINGS = 'settings';
 
 export const DEFAULT_SETTINGS: Settings = {
   // General
   badge: BADGE_HIDDEN,
-  playSoundEffects: true,
-  playNotificationSound: true,
+  playSoundEffects: false,
+  playNotificationSound: false,
   showNotifications: true,
 
   // Snooze times
@@ -50,19 +49,3 @@ export async function saveSettings(
     [STORAGE_KEY_SETTINGS]: newSettings,
   });
 }
-
-async function resetSettings() {
-  chromep.storage.local.remove(STORAGE_KEY_SETTINGS);
-}
-
-async function printSettings() {
-  const settings = await getSettings();
-  console.table(settings);
-}
-
-// exposeFunctionForDebug([
-//   getSettings,
-//   saveSettings,
-//   printSettings,
-//   resetSettings,
-// ]);

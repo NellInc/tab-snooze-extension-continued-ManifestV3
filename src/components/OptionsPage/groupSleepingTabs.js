@@ -1,7 +1,7 @@
 // @flow
 import type { WakeupTimeRange } from './wakeupTimeRanges';
 import { getSnoozedTabs } from '../../core/storage';
-import moment from 'moment';
+import dayjs from '../../core/dayjs';
 import { getWakeupTimeRanges } from './wakeupTimeRanges';
 import { compareTabs } from '../../core/utils';
 
@@ -25,7 +25,7 @@ export async function getSleepingTabByWakeupGroups(
 
     for (let k = 0; k < snoozedTabs.length; k++) {
       const tab = snoozedTabs[k];
-      if (moment(tab.when).isBefore(timeRange.maxDate)) {
+      if (dayjs(tab.when).isBefore(timeRange.maxDate)) {
         if (!tab.period || !hidePeriodic) {
           tabsInRange.push(tab);
         }

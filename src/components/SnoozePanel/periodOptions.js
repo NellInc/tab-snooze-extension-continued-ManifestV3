@@ -1,8 +1,8 @@
 // @flow
 import React from 'react';
 import styled from 'styled-components';
-import moment from 'moment';
-import Checkbox from '@material-ui/core/Checkbox';
+import dayjs from '../../core/dayjs';
+import Checkbox from '@mui/material/Checkbox';
 import Select from './Select';
 import { ordinalNum } from '../../core/utils';
 
@@ -14,8 +14,8 @@ const PERIOD_TYPES = [
 ];
 
 // init <select> dropdown values
-const WEEKDAYS = indexLabels(moment.weekdays());
-const MONTHS = indexLabels(moment.monthsShort());
+const WEEKDAYS = indexLabels(dayjs.weekdays());
+const MONTHS = indexLabels(dayjs.monthsShort());
 const DAYS = indexLabels(ordinalNumbers(31));
 const HOURS = indexLabels(getHoursInDay(), 0.5);
 

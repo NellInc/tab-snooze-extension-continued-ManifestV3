@@ -1,40 +1,39 @@
 // @flow
 import type { Node } from 'react';
 import React, { Component, Fragment } from 'react';
-import { withStyles } from '@material-ui/core/styles';
-import { Helmet } from 'react-helmet';
+import { withStyles } from '@mui/material/styles';
 import styled, { css } from 'styled-components';
-import List from '@material-ui/core/List';
-import ListItem from '@material-ui/core/ListItem';
-import ListItemText from '@material-ui/core/ListItemText';
-import ListSubheader from '@material-ui/core/ListSubheader';
-import ListItemSecondaryAction from '@material-ui/core/ListItemSecondaryAction';
-import AudioIcon from '@material-ui/icons/Audiotrack';
-import SunIcon from '@material-ui/icons/WbSunny';
-import WeekendIcon from '@material-ui/icons/Weekend';
-import WorkIcon from '@material-ui/icons/Work';
-import SomedayIcon from '@material-ui/icons/BeachAccess';
-import EditIcon from '@material-ui/icons/Edit';
-import KeyboardIcon from '@material-ui/icons/Keyboard';
-import LoveIcon from '@material-ui/icons/Favorite';
-import StarIcon from '@material-ui/icons/Star';
-import RateReviewIcon from '@material-ui/icons/RateReview';
-import ContactSupportIcon from '@material-ui/icons/ContactSupport';
-import MoonIcon from '@material-ui/icons/Brightness2';
-// import UserIcon from '@material-ui/icons/AccountCircle';
-import CloudIcon from '@material-ui/icons/Cloud';
-import BadgeIcon from '@material-ui/icons/Looks5';
-import AlarmIcon from '@material-ui/icons/Alarm';
-import DarkIcon from '@material-ui/icons/InvertColors';
-import LocationIcon from '@material-ui/icons/LocationOn';
-import CafeIcon from '@material-ui/icons/LocalCafe';
-import NotificationIcon from '@material-ui/icons/Notifications';
-import ListItemIcon from '@material-ui/core/ListItemIcon';
-import Switch from '@material-ui/core/Switch';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import ListItemText from '@mui/material/ListItemText';
+import ListSubheader from '@mui/material/ListSubheader';
+import ListItemSecondaryAction from '@mui/material/ListItemSecondaryAction';
+import AudioIcon from '@mui/icons-material/Audiotrack';
+import SunIcon from '@mui/icons-material/WbSunny';
+import WeekendIcon from '@mui/icons-material/Weekend';
+import WorkIcon from '@mui/icons-material/Work';
+import SomedayIcon from '@mui/icons-material/BeachAccess';
+import EditIcon from '@mui/icons-material/Edit';
+import KeyboardIcon from '@mui/icons-material/Keyboard';
+import LoveIcon from '@mui/icons-material/Favorite';
+import StarIcon from '@mui/icons-material/Star';
+import RateReviewIcon from '@mui/icons-material/RateReview';
+import ContactSupportIcon from '@mui/icons-material/ContactSupport';
+import MoonIcon from '@mui/icons-material/Brightness2';
+// import UserIcon from '@mui/icons-material/AccountCircle';
+import CloudIcon from '@mui/icons-material/Cloud';
+import BadgeIcon from '@mui/icons-material/Looks5';
+import AlarmIcon from '@mui/icons-material/Alarm';
+import DarkIcon from '@mui/icons-material/InvertColors';
+import LocationIcon from '@mui/icons-material/LocationOn';
+import CafeIcon from '@mui/icons-material/LocalCafe';
+import NotificationIcon from '@mui/icons-material/Notifications';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import Switch from '@mui/material/Switch';
 import Select from '../SnoozePanel/Select';
 import { getSettings, saveSettings } from '../../core/settings';
 import chromep from 'chrome-promise';
-import moment from 'moment';
+import dayjs from '../../core/dayjs';
 import KeyCombo from './KeyCombo';
 import {
   CHROME_WEB_STORE_REVIEW,
@@ -68,7 +67,7 @@ type State = {
 
 const styles = theme => ({
   list: {
-    marginBottom: theme.spacing.unit * 2,
+    marginBottom: theme.spacing(2),
   },
 });
 
@@ -88,6 +87,7 @@ class SettingsPage extends Component<Props, State> {
 
   componentDidMount() {
     track(EVENTS.SETTINGS_VIEW);
+    document.title = 'Settings - Tab Snooze';
   }
 
   componentWillUnmount() {
@@ -238,7 +238,7 @@ class SettingsPage extends Component<Props, State> {
       return null;
     }
 
-    const weekdayOptions = moment
+    const weekdayOptions = dayjs
       .weekdays()
       .map((dayName, dayIndex) => ({
         label: dayName,
@@ -247,9 +247,6 @@ class SettingsPage extends Component<Props, State> {
 
     return (
       <Root>
-        <Helmet>
-          <title>Settings - Tab Snooze</title>
-        </Helmet>
         <List className={classes.list}>
           {!isPro && (
             <Fragment>
@@ -344,7 +341,7 @@ class SettingsPage extends Component<Props, State> {
                 </Fragment>
               ),
               description: 'Ask before waking up too many tabs',
-              stateKey: 'badge', // TODO: MUST CHANGE THIS
+              stateKey: 'smartWakeupThreshold',
               locked: !isPro,
               options: [4, 5, 6, 7].map(num => ({
                 label: 'Disabled', // `${num} tabs`,

@@ -10,7 +10,7 @@ type State = {
 const TOOLTIP_SHOW_TIMEOUT = 600;
 const TOOLTIP_HIDE_TIMEOUT = 100;
 
-export default (WrappedComponent: any) => {
+const withTooltipHelper = (WrappedComponent: any) => {
   class TooltipHelper extends Component<Props, State> {
     // counts down until tooltip appears/hides
     tooltipShowTimeout: ?TimeoutID = null;
@@ -82,3 +82,5 @@ export default (WrappedComponent: any) => {
 
   return TooltipHelper;
 };
+
+export default withTooltipHelper;

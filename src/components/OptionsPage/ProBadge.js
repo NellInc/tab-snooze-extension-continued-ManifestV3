@@ -3,7 +3,7 @@ import React from 'react';
 import styled from 'styled-components';
 import { getUpgradeUrl } from '../../paths';
 
-export default ({ big }: { big?: boolean }) => (
+const ProBadge = ({ big }: { big?: boolean }) => (
   <Root big={big} href={getUpgradeUrl()} target="_blank">
     PRO
   </Root>
@@ -20,3 +20,5 @@ const Root = styled.a`
   font-size: ${props => (props.big ? 20 : 14)}px;
   margin-left: 3px;
 `;
+
+export default ProBadge;

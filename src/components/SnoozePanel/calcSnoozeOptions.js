@@ -1,6 +1,5 @@
 // @flow
-// import type { Moment } from 'moment';
-import moment from 'moment';
+import dayjs from '../../core/dayjs';
 
 export const SNOOZE_TYPE_REPEATED = 'periodically';
 export const SNOOZE_TYPE_SPECIFIC_DATE = 'specific_date';
@@ -28,12 +27,12 @@ export default function calcSnoozeOptions(
     somedayMonthsDelta,
   } = settings;
 
-  const isVeryLateAtNight = moment().hour() <= 3;
+  const isVeryLateAtNight = dayjs().hour() <= 3;
   const isNightTime =
-    moment().hour() >= workdayEnd || moment().hour() < 3;
+    dayjs().hour() >= workdayEnd || dayjs().hour() < 3;
   const isWeekend =
-    moment().day() === weekEndDay ||
-    moment().day() === (weekEndDay + 1) % 7;
+    dayjs().day() === weekEndDay ||
+    dayjs().day() === (weekEndDay + 1) % 7;
 
   const roundDate = momentDate =>
     momentDate
@@ -44,24 +43,24 @@ export default function calcSnoozeOptions(
   const dayStart = momentDate =>
     roundDate(momentDate.hour(workdayStart));
 
-  const laterTodayTime = moment().add(laterTodayHoursDelta, 'hours');
+  const laterTodayTime = dayjs().add(laterTodayHoursDelta, 'hours');
   const thisEveningTime = roundDate(
-    moment().hour() >= workdayEnd
-      ? moment()
+    dayjs().hour() >= workdayEnd
+      ? dayjs()
           .add(1, 'day')
           .hour(workdayEnd)
-      : moment().hour(workdayEnd)
+      : dayjs().hour(workdayEnd)
   );
   const tomorrowTime = isVeryLateAtNight
-    ? dayStart(moment()) // if its very late, tomorrow = today.
-    : dayStart(moment().add(1, 'days'));
+    ? dayStart(dayjs()) // if its very late, tomorrow = today.
+    : dayStart(dayjs().add(1, 'days'));
   const weekendTime = isWeekend
-    ? dayStart(moment().day(7 + weekEndDay)) // choose next weekend
-    : dayStart(moment().day(weekEndDay));
-  const nextWeekTime = dayStart(moment().day(weekStartDay + 7)); // next day which start the week
-  const inAMonthTime = dayStart(moment().add(1, 'months'));
+    ? dayStart(dayjs().day(7 + weekEndDay)) // choose next weekend
+    : dayStart(dayjs().day(weekEndDay));
+  const nextWeekTime = dayStart(dayjs().day(weekStartDay + 7)); // next day which start the week
+  const inAMonthTime = dayStart(dayjs().add(1, 'months'));
   const somedayTime = dayStart(
-    moment().add(somedayMonthsDelta, 'months')
+    dayjs().add(somedayMonthsDelta, 'months')
   );
 
   return [

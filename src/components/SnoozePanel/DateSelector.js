@@ -1,11 +1,11 @@
 // @flow
-import React, { Component, Fragment } from 'react';
+import React, { Component } from 'react';
 import styled from 'styled-components';
-import moment from 'moment';
+import dayjs from '../../core/dayjs';
 import SnoozeModal from './SnoozeModal';
 import Button from './Button';
-import DayPicker from 'react-day-picker';
-import 'react-day-picker/lib/style.css';
+import { DayPicker } from 'react-day-picker';
+import 'react-day-picker/dist/style.css';
 import './MyDayPickerStyle.css';
 import { HourOptions } from './periodOptions';
 import { getSettings } from '../../core/settings';
@@ -14,19 +14,18 @@ type Props = { visible: boolean, onDateSelected: Date => void };
 type State = {
   selectedDate: any,
   selectedHour: number,
+  month: Date,
 };
 
 export default class DateSelector extends Component<Props, State> {
   state = {
     selectedDate: new Date(),
     selectedHour: 9,
+    month: new Date(),
   };
-
-  datePicker: any;
 
   constructor(props: Props) {
     super(props);
-    this.datePicker = React.createRef();
 
     getSettings().then(settings =>
       this.setState({ selectedHour: settings.workdayStart })
@@ -38,7 +37,7 @@ export default class DateSelector extends Component<Props, State> {
     const { selectedDate, selectedHour } = this.state;
 
     // combine date + time, and handle minutes (e.g. 9.5 => 09:30)
-    const selectedDateTime = moment(selectedDate)
+    const selectedDateTime = dayjs(selectedDate)
       .hour(selectedHour)
       .minutes(selectedHour % 1 ? 30 : 0)
       .toDate();
@@ -47,39 +46,48 @@ export default class DateSelector extends Component<Props, State> {
 
   render() {
     const { visible } = this.props;
-    const { selectedDate, selectedHour } = this.state;
+    const { selectedDate, selectedHour, month } = this.state;
 
     return (
       <SnoozeModal visible={visible}>
         <Root>
-          <MyDayPicker
-            selectedDays={selectedDate}
-            onDayClick={date => this.setState({ selectedDate: date })}
-            // Don't allow going to past months
-            fromMonth={new Date()}
-            // Disable selection of past days
-            disabledDays={date =>
-              moment(date).diff(moment().startOf('day')) < 0
+          <Navbar
+            hour={selectedHour}
+            onHourChange={hour =>
+              this.setState({ selectedHour: hour })
             }
+            gotoToday={() => {
+              const today = new Date();
+              this.setState({ selectedDate: today, month: today });
+            }}
+            month={month}
+            onNextClick={() =>
+              this.setState({
+                month: dayjs(month).add(1, 'month').toDate(),
+              })
+            }
+            onPreviousClick={() => {
+              const prevMonth = dayjs(month).subtract(1, 'month');
+              const currentMonth = dayjs().startOf('month');
+              if (prevMonth.isBefore(currentMonth)) {
+                return;
+              }
+              this.setState({ month: prevMonth.toDate() });
+            }}
+          />
+          <MyDayPicker
+            mode="single"
+            selected={selectedDate}
+            onSelect={date => {
+              if (date) {
+                this.setState({ selectedDate: date, month: date });
+              }
+            }}
+            month={month}
+            onMonthChange={newMonth => this.setState({ month: newMonth })}
+            disabled={{ before: dayjs().startOf('day').toDate() }}
             showOutsideDays
             fixedWeeks
-            // Disable caption element
-            captionElement={<Fragment />}
-            navbarElement={props => (
-              <Navbar
-                {...props}
-                hour={selectedHour}
-                onHourChange={hour =>
-                  this.setState({ selectedHour: hour })
-                }
-                gotoToday={() => {
-                  const today = new Date();
-                  this.setState({ selectedDate: today });
-                  this.datePicker.current.showMonth(today);
-                }}
-              />
-            )}
-            ref={this.datePicker}
           />
           <SaveButton onMouseDown={this.onSnoozeClicked.bind(this)}>
             SNOOZE
@@ -104,7 +112,7 @@ const Navbar = ({
     </NavButton>
     {/* Function also as Today button */}
     <MonthName onClick={gotoToday}>
-      {moment(month).format('MMMM YYYY')}
+      {dayjs(month).format('MMMM YYYY')}
     </MonthName>
     <NavButton onClick={() => onNextClick()}>
       <img src={require('./icons/right.svg')} alt="Next Month" />

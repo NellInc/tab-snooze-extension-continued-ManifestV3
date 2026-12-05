@@ -3,8 +3,7 @@
 import type { Node } from 'react';
 import React, { Component, Fragment } from 'react';
 import styled from 'styled-components';
-import { Helmet } from 'react-helmet';
-import Fade from '@material-ui/core/Fade';
+import Fade from '@mui/material/Fade';
 import Button from '../SnoozePanel/Button';
 
 export default class TSDialog extends Component<{
@@ -16,10 +15,23 @@ export default class TSDialog extends Component<{
   children: Node,
   noPadding?: boolean,
 }> {
+  componentDidMount() {
+    this.updateDocumentTitle();
+  }
+
+  componentDidUpdate(prevProps: { title?: string }) {
+    if (prevProps.title !== this.props.title) {
+      this.updateDocumentTitle();
+    }
+  }
+
+  updateDocumentTitle() {
+    document.title = this.props.title || 'Tab Snooze';
+  }
+
   render() {
     const {
       image,
-      title,
       headline,
       subheader,
       children,
@@ -29,9 +41,6 @@ export default class TSDialog extends Component<{
 
     return (
       <Fragment>
-        <Helmet>
-          <title>{title}</title>
-        </Helmet>
         <Fade in timeout={700}>
           <Root>
             <Logo />

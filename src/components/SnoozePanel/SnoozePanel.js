@@ -19,12 +19,7 @@ import {
   isInPaywallTest,
 } from '../../core/license';
 import SnoozeFooter from './SnoozeFooter';
-import {
-  loadSoundEffect,
-  SOUND_TAB_SNOOZE1,
-  // SOUND_TAB_SNOOZE2,
-  // SOUND_TAB_SNOOZE3,
-} from '../../core/audio';
+import { loadSoundEffect, SOUND_TAB_SNOOZE1 } from '../../core/audio';
 import keycode from 'keycode';
 import { getSnoozedTabs } from '../../core/storage';
 import {
@@ -34,19 +29,11 @@ import {
   getActiveTab,
 } from '../../core/utils';
 import { getUpgradeUrl } from '../../paths';
-import Loadable from 'react-loadable';
 import chromep from 'chrome-promise';
 
-const AsyncComp = props =>
-  Loadable({ ...props, loading: () => null });
-
-// code splitting these big components
-const AsyncPeriodSelector = AsyncComp({
-  loader: () => import('./PeriodSelector'),
-});
-const AsyncDateSelector = AsyncComp({
-  loader: () => import('./DateSelector'),
-});
+// code splitting these big components using React.lazy
+const AsyncPeriodSelector = React.lazy(() => import('./PeriodSelector'));
+const AsyncDateSelector = React.lazy(() => import('./DateSelector'));
 
 type Props = {
   hideFooter: boolean,
@@ -289,26 +276,28 @@ class SnoozePanel extends Component<Props, State> {
           upgradeBadge={!isProUser}
           betaBadge={IS_BETA}
         />
-        {selectedSnoozeOptionId === SNOOZE_TYPE_REPEATED && (
-          <AsyncPeriodSelector
-            onPeriodSelected={this.onSnoozePeriodSelected.bind(this)}
-            visible={
-              selectorDialogOpen &&
-              selectedSnoozeOptionId === SNOOZE_TYPE_REPEATED
-            }
-          />
-        )}
-        {selectedSnoozeOptionId === SNOOZE_TYPE_SPECIFIC_DATE && (
-          <AsyncDateSelector
-            onDateSelected={this.onSnoozeSpecificDateSelected.bind(
-              this
-            )}
-            visible={
-              selectorDialogOpen &&
-              selectedSnoozeOptionId === SNOOZE_TYPE_SPECIFIC_DATE
-            }
-          />
-        )}
+        <React.Suspense fallback={null}>
+          {selectedSnoozeOptionId === SNOOZE_TYPE_REPEATED && (
+            <AsyncPeriodSelector
+              onPeriodSelected={this.onSnoozePeriodSelected.bind(this)}
+              visible={
+                selectorDialogOpen &&
+                selectedSnoozeOptionId === SNOOZE_TYPE_REPEATED
+              }
+            />
+          )}
+          {selectedSnoozeOptionId === SNOOZE_TYPE_SPECIFIC_DATE && (
+            <AsyncDateSelector
+              onDateSelected={this.onSnoozeSpecificDateSelected.bind(
+                this
+              )}
+              visible={
+                selectorDialogOpen &&
+                selectedSnoozeOptionId === SNOOZE_TYPE_SPECIFIC_DATE
+              }
+            />
+          )}
+        </React.Suspense>
         <UpgradeDialog
           onDismiss={() =>
             this.setState({ isOverFreePlanLimit: false })
@@ -335,12 +324,8 @@ const SNOOZE_SHORTCUT_KEYS: { [any]: number } = {
   P: 8,
   D: 8,
 };
-const CONSECUTIVE_SNOOZE_TIMEOUT = 20 * 1000; //10s
-const SNOOZE_SOUNDS = [
-  SOUND_TAB_SNOOZE1,
-  // SOUND_TAB_SNOOZE2,
-  // SOUND_TAB_SNOOZE3,
-];
+const CONSECUTIVE_SNOOZE_TIMEOUT = 20 * 1000;
+const SNOOZE_SOUNDS = [SOUND_TAB_SNOOZE1];
 
 // give time for animation & sound to finish before snoozing (closing) tab
 function delayedSnoozeActiveTab(config: SnoozeConfig) {
