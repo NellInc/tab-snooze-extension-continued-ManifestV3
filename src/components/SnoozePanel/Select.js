@@ -26,10 +26,12 @@ export default withStyles(styles)(
           opt => opt.value === props.value
         )}
         onChange={event => {
-          const selectedIndex = parseInt(event.target.value);
+          const selectedIndex = parseInt(event.target.value, 10);
           const selectedOption = props.options[selectedIndex];
 
-          props.onChange(selectedOption.value);
+          if (selectedOption) {
+            props.onChange(selectedOption.value);
+          }
         }}
       >
         {props.options.map((option, index) => (

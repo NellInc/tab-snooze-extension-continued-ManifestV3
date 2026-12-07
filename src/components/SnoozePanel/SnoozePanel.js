@@ -10,7 +10,7 @@ import calcSnoozeOptions, {
   SNOOZE_TYPE_SPECIFIC_DATE,
 } from './calcSnoozeOptions';
 import SnoozeButtonsGrid from './SnoozeButtonsGrid';
-import { snoozeActiveTab } from '../../core/snooze';
+import { snoozeTab } from '../../core/snooze';
 import TooltipHelper from './TooltipHelper';
 import UpgradeDialog from './UpgradeDialog';
 import { DEFAULT_SETTINGS, getSettings } from '../../core/settings';
@@ -103,7 +103,7 @@ class SnoozePanel extends Component<Props, State> {
     const key = keycode(event);
     const mappedOptionIndex =
       key && SNOOZE_SHORTCUT_KEYS[key.toUpperCase()];
-    const numpadKey = parseInt(key);
+    const numpadKey = parseInt(key, 10);
 
     if (isOverFreePlanLimit) {
       // ignore shortcuts when Upgrade dialog is visible
@@ -327,29 +327,41 @@ const SNOOZE_SHORTCUT_KEYS: { [any]: number } = {
 const CONSECUTIVE_SNOOZE_TIMEOUT = 20 * 1000;
 const SNOOZE_SOUNDS = [SOUND_TAB_SNOOZE1];
 
-// give time for animation & sound to finish before snoozing (closing) tab
-function delayedSnoozeActiveTab(config: SnoozeConfig) {
-  snoozeActiveTab({
-    ...config,
-    // Don't close tab automatically, we close it ourselves in the lines below.
-    closeTab: false,
-  });
+// Capture target tab at selection time and only close that exact tab if saving succeeded
+async function delayedSnoozeActiveTab(config: SnoozeConfig) {
+  playSnoozeSound();
 
-  setTimeout(async () => {
-    // closing the tab closes the popup window. but if user requested that the tab
-    // remain open, we close the popup manually after a snooze
-    if (config.closeTab) {
-      // close tab manually
-      const activeTab = await getActiveTab();
+  let targetTab = null;
+  let snoozedOk = false;
+  try {
+    targetTab = await getActiveTab();
+    if (!targetTab) {
+      return;
+    }
+    snoozedOk = await snoozeTab(targetTab, {
+      ...config,
+      closeTab: false,
+    });
+  } catch (err) {
+    console.error('Failed to snooze active tab:', err);
+    return;
+  }
 
-      chromep.tabs.remove(activeTab.id);
+  if (!snoozedOk) {
+    window.close();
+    return;
+  }
+
+  const targetTabId = targetTab.id;
+  setTimeout(() => {
+    if (config.closeTab && typeof targetTabId === 'number') {
+      chromep.tabs.remove(targetTabId).catch(err => {
+        console.warn('Target tab already closed:', err);
+      });
     } else {
-      // just close extension popup window
       window.close();
     }
   }, 1100);
-
-  playSnoozeSound();
 }
 
 /**
@@ -370,16 +382,18 @@ async function loadSnoozeSound() {
 }
 
 function playSnoozeSound() {
-  if (snoozeSound) {
-    try {
-      snoozeSound.play();
-    } catch (err) {
-      console.error('Error playing snooze sound:', err);
-      // bugsnag.notify(new Error("Couldn't play sound"));
+  if (!snoozeSound) {
+    return;
+  }
+  try {
+    const playPromise = snoozeSound.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(err =>
+        console.warn('Error playing snooze sound:', err)
+      );
     }
-  } else {
-    console.error('Snooze sound file not loaded');
-    // bugsnag.notify(new Error('Snooze sound file not loaded'));
+  } catch (err) {
+    console.error('Error playing snooze sound:', err);
   }
 }
 

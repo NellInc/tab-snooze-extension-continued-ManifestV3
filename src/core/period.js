@@ -1,17 +1,20 @@
 // @flow
 import dayjs from './dayjs';
 
-/*
-    e.g. input
-    {
-        type: 'daily' | 'weekly' | 'monthly' | 'yearly',
-        day: 22, OR date: [1, 2] OR days: [0,5,6]
-        time: 23 // 11pm
-    }
-*/
+function clampDateInMonth(baseMonth: any, zeroBasedDayIndex: number) {
+  const start = baseMonth.startOf('month');
+  const maxDay = start.daysInMonth();
+  const desiredDay = Math.max(1, Math.floor(zeroBasedDayIndex) + 1);
+  return start.date(Math.min(desiredDay, maxDay));
+}
+
 export function calcNextOccurrenceForPeriod(
   period: SnoozePeriod
 ): Date {
+  if (!period || typeof period !== 'object') {
+    throw new Error('Invalid snooze period');
+  }
+
   let occurrences = [];
 
   if (period.type === 'daily') {
@@ -19,12 +22,12 @@ export function calcNextOccurrenceForPeriod(
     const tomorrow = dayjs().add(1, 'day');
 
     occurrences = [today, tomorrow];
-  }
-
-  if (period.type === 'weekly') {
-    // occurences for this week and the next week
+  } else if (period.type === 'weekly') {
+    if (!Array.isArray(period.days) || period.days.length === 0) {
+      throw new Error('Weekly snooze period requires at least one weekday');
+    }
     for (let weekIndex = 0; weekIndex < 2; weekIndex++) {
-      for (let weekdayIndex of period.days) {
+      for (const weekdayIndex of period.days) {
         occurrences.push(
           dayjs()
             .add(weekIndex, 'week')
@@ -32,34 +35,36 @@ export function calcNextOccurrenceForPeriod(
         );
       }
     }
-  }
-
-  if (period.type === 'monthly') {
-    const thisMonth = dayjs().date(period.day + 1); // +1, date() works not by index, by val
-    const nextMonth = dayjs(thisMonth).add(1, 'month');
+  } else if (period.type === 'monthly') {
+    const baseNow = dayjs();
+    const thisMonth = clampDateInMonth(baseNow, period.day);
+    const nextMonth = clampDateInMonth(
+      baseNow.startOf('month').add(1, 'month'),
+      period.day
+    );
 
     occurrences = [thisMonth, nextMonth];
-  }
-
-  if (period.type === 'yearly') {
-    const thisYear = dayjs()
-      .month(period.date[0])
-      .date(period.date[1] + 1); // +1, date() works not by index, by val
-    const nextYear = dayjs(thisYear).add(1, 'year');
+  } else if (period.type === 'yearly') {
+    if (!Array.isArray(period.date) || period.date.length < 2) {
+      throw new Error('Yearly snooze period requires [month, day]');
+    }
+    const baseNow = dayjs();
+    const thisYearBase = baseNow.startOf('year').month(period.date[0]);
+    const nextYearBase = baseNow
+      .add(1, 'year')
+      .startOf('year')
+      .month(period.date[0]);
+    const thisYear = clampDateInMonth(thisYearBase, period.date[1]);
+    const nextYear = clampDateInMonth(nextYearBase, period.date[1]);
 
     occurrences = [thisYear, nextYear];
   }
 
-  // Find the first occurence that is in the future //
-
-  // we add 2 mins to 'now', to avoid accidently selecting an
-  // occurence that has just passed a second ago.
   const now = dayjs().add(2, 'minute');
 
-  // Add specific hour to occurrences
-  occurrences = occurrences.map(occurrence =>
-    dayjsWithHour(occurrence, period.hour)
-  );
+  occurrences = occurrences
+    .map(occurrence => dayjsWithHour(occurrence, period.hour))
+    .sort((a, b) => a.valueOf() - b.valueOf());
 
   const nextFutureOccurrence = occurrences.find(occurrence =>
     occurrence.isAfter(now)
@@ -73,12 +78,13 @@ export function calcNextOccurrenceForPeriod(
 }
 
 function dayjsWithHour(aMoment: any, hour: number) {
-  const h = Math.floor(hour);
-  const m = Math.floor((hour - h) * 60); // 0.5h--> 30m
+  const safeHour = Number.isFinite(hour) ? hour : 9;
+  const h = Math.floor(safeHour);
+  const m = Math.round((safeHour - h) * 60);
 
   return aMoment
     .hours(h)
     .minutes(m)
-    .seconds(0);
+    .seconds(0)
+    .millisecond(0);
 }
-
