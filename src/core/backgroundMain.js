@@ -1,17 +1,23 @@
 // Tab Snooze Extension - Service Worker (Manifest V3)
 // This file is the only background runtime in MV3.
 
-// Adding chrome manually to global scope, for ESLint
 /* global chrome */
 
 import { calcNextOccurrenceForPeriod } from './period';
+import {
+  isSnoozeableUrl,
+  isWakeableUrl,
+  isSameSnoozeEntry,
+} from './urlSafety';
 
-const STORAGE_KEY_SNOOZED_TABS = 'snoozedTabs';
-const STORAGE_KEY_SETTINGS = 'settings';
+export const STORAGE_KEY_SNOOZED_TABS = 'snoozedTabs';
+export const STORAGE_KEY_SETTINGS = 'settings';
 
-const WAKEUP_TABS_ALARM_NAME = 'WAKEUP_TABS_ALARM';
+export const WAKEUP_TABS_ALARM_NAME = 'WAKEUP_TABS_ALARM';
 const REPEAT_LAST_SNOOZE_TIMEOUT_MS = 10 * 60 * 1000;
-const WAKEUP_THRESHOLD_MS = 60 * 1000;
+const WAKEUP_COALESCE_WINDOW_MS = 5 * 1000;
+const WAKEUP_RETRY_DELAY_MS = 60 * 1000;
+const POST_UNLOCK_SETTLE_MS = 15 * 1000;
 
 const BADGE_HIDDEN = 'hidden';
 const BADGE_DUE_TODAY = 'due_today';
@@ -23,60 +29,54 @@ const DEFAULT_SETTINGS = {
   showNotifications: true,
 };
 
-let wakeupThresholdUntil = 0;
+let storageQueue = Promise.resolve();
+let internalStorageWrites = 0;
 let wakeupInProgress = false;
+let offscreenCreatePromise = null;
 
-chrome.runtime.onInstalled.addListener(async (details) => {
-  console.log('Tab Snooze installed/updated:', details.reason);
-  await initBackgroundState();
-});
+function withStorageLock(task) {
+  const next = storageQueue.then(task, task);
+  storageQueue = next.catch(() => {});
+  return next;
+}
 
-chrome.runtime.onStartup.addListener(async () => {
-  await initBackgroundState();
-});
-
-async function initBackgroundState() {
+async function writeSnoozedTabsInternal(tabs) {
+  internalStorageWrites += 1;
   try {
-    // Clear any stale alarms from older MV3 implementations.
-    await chrome.alarms.clearAll();
-
-    await normalizeSnoozedTabsStorage();
-    await scheduleWakeupAlarm('auto');
-    await updateBadge();
-  } catch (error) {
-    console.error('Failed to init background state:', error);
+    await chrome.storage.local.set({
+      [STORAGE_KEY_SNOOZED_TABS]: tabs,
+    });
+  } finally {
+    setTimeout(() => {
+      internalStorageWrites = Math.max(0, internalStorageWrites - 1);
+    }, 0);
   }
 }
 
-async function normalizeSnoozedTabsStorage() {
-  const { snoozedTabs } = await chrome.storage.local.get([
-    STORAGE_KEY_SNOOZED_TABS,
-  ]);
-
-  // Handle both V2 object format and V3 array format.
-  let normalized = [];
+export function sanitizeRawSnoozedTabs(rawSnoozedTabs, now = Date.now()) {
+  let entries = [];
   let needsWrite = false;
 
-  if (Array.isArray(snoozedTabs)) {
-    normalized = snoozedTabs.filter(Boolean);
-    needsWrite = normalized.length !== snoozedTabs.length;
-  } else if (typeof snoozedTabs === 'object' && snoozedTabs !== null) {
-    normalized = Object.values(snoozedTabs)
+  if (Array.isArray(rawSnoozedTabs)) {
+    entries = rawSnoozedTabs.filter(Boolean);
+    needsWrite = entries.length !== rawSnoozedTabs.length;
+  } else if (typeof rawSnoozedTabs === 'object' && rawSnoozedTabs !== null) {
+    entries = Object.values(rawSnoozedTabs)
       .filter(Boolean)
       .map(tab => ({
         ...tab,
-        when: tab.when || tab.wakeUpTime,
+        when: typeof tab.when === 'number' ? tab.when : tab.wakeUpTime,
       }));
+    needsWrite = true;
+  } else if (rawSnoozedTabs !== undefined) {
     needsWrite = true;
   }
 
-  // Ensure minimum schema, drop invalid entries.
-  const now = Date.now();
-  const beforeLength = normalized.length;
-  const mapped = normalized.map(tab => {
+  const beforeLength = entries.length;
+  const mapped = entries.map(tab => {
     let tabNeedsWrite = false;
 
-    const url = tab.url || '';
+    const url = typeof tab.url === 'string' ? tab.url.trim() : '';
     if (url !== tab.url) {
       tabNeedsWrite = true;
     }
@@ -86,23 +86,27 @@ async function normalizeSnoozedTabsStorage() {
       when = tab.wakeUpTime;
       tabNeedsWrite = true;
     }
-
-    if (typeof when !== 'number') {
+    if (!Number.isFinite(when)) {
       tabNeedsWrite = true;
     }
 
     const sleepStart =
-      typeof tab.sleepStart === 'number' ? tab.sleepStart : now;
+      typeof tab.sleepStart === 'number' && Number.isFinite(tab.sleepStart)
+        ? tab.sleepStart
+        : now;
     if (sleepStart !== tab.sleepStart) {
       tabNeedsWrite = true;
     }
 
-    const title = tab.title || url || 'Untitled';
+    const title =
+      typeof tab.title === 'string' && tab.title.length > 0
+        ? tab.title
+        : url || 'Untitled';
     if (title !== tab.title) {
       tabNeedsWrite = true;
     }
 
-    const favicon = tab.favicon || '';
+    const favicon = typeof tab.favicon === 'string' ? tab.favicon : '';
     if (favicon !== tab.favicon) {
       tabNeedsWrite = true;
     }
@@ -120,122 +124,90 @@ async function normalizeSnoozedTabsStorage() {
     };
   });
 
-  needsWrite ||= mapped.some(({ tabNeedsWrite }) => tabNeedsWrite);
-  normalized = mapped
+  if (mapped.some(({ tabNeedsWrite }) => tabNeedsWrite)) {
+    needsWrite = true;
+  }
+
+  const normalized = mapped
     .map(({ tab }) => tab)
-    .filter(tab => tab.url && Number.isFinite(tab.when));
+    .filter(tab => isWakeableUrl(tab.url) && Number.isFinite(tab.when));
 
   if (normalized.length !== beforeLength) {
     needsWrite = true;
   }
 
+  return { normalized, needsWrite };
+}
+
+async function readAndNormalizeSnoozedTabsUnlocked() {
+  const { snoozedTabs } = await chrome.storage.local.get([
+    STORAGE_KEY_SNOOZED_TABS,
+  ]);
+  const { normalized, needsWrite } = sanitizeRawSnoozedTabs(snoozedTabs);
+
   if (needsWrite) {
-    await chrome.storage.local.set({
-      [STORAGE_KEY_SNOOZED_TABS]: normalized,
-    });
+    await writeSnoozedTabsInternal(normalized);
   }
 
   return normalized;
 }
 
-// Command listeners for keyboard shortcuts
-chrome.commands.onCommand.addListener(async (command) => {
-  switch (command) {
-    case '_execute_action':
-      // This is handled by the popup automatically
-      break;
-    case 'new_todo_page':
-      await chrome.tabs.create({ url: chrome.runtime.getURL('index.html#todo') });
-      break;
-    case 'open_snoozed_list':
-      await chrome.tabs.create({
-        url: chrome.runtime.getURL('index.html#options/sleeping-tabs'),
-      });
-      break;
-    case 'repeat_last_snooze':
-      await handleRepeatLastSnooze();
-      break;
-    default:
-      console.log('Unknown command:', command);
-  }
-});
+export async function normalizeSnoozedTabsStorage() {
+  return withStorageLock(() => readAndNormalizeSnoozedTabsUnlocked());
+}
 
-// Action click handler (for browser action clicks when popup is not open)
-chrome.action.onClicked.addListener(async (tab) => {
-  // This will typically open the popup, but we can handle cases where popup fails
-  console.log('Action clicked for tab:', tab.title);
-});
-
-// Alarm listeners for snoozed tabs
-chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === WAKEUP_TABS_ALARM_NAME) {
-    await wakeupReadyTabs();
+export async function initBackgroundState() {
+  try {
+    await normalizeSnoozedTabsStorage();
     await scheduleWakeupAlarm('auto');
+    await updateBadge();
+  } catch (error) {
+    console.error('Failed to init background state:', error);
   }
-});
+}
 
-// Storage change listener
-chrome.storage.onChanged.addListener((changes, namespace) => {
-  if (namespace !== 'local') {
-    return;
-  }
-
-  // Storage changes should keep badge and alarm in sync.
-  const snoozedTabsChanged = Boolean(changes[STORAGE_KEY_SNOOZED_TABS]);
-  const settingsChanged = Boolean(changes[STORAGE_KEY_SETTINGS]);
-
-  if (snoozedTabsChanged) {
-    normalizeSnoozedTabsStorage()
-      .then(() => scheduleWakeupAlarm('auto'))
-      .catch(err => console.error('Failed to sync alarms:', err));
-  }
-
-  if (snoozedTabsChanged || settingsChanged) {
-    updateBadge().catch(err =>
-      console.error('Failed to update badge:', err)
-    );
-  }
-});
-
-// Idle state listener
-chrome.idle.onStateChanged.addListener((state) => {
-  // After waking from sleep, alarms may not fire reliably. Reschedule shortly.
-  if (state === 'active') {
-    scheduleWakeupAlarm('1min').catch(err =>
-      console.error('Failed to schedule wakeup after idle:', err)
-    );
-  } else {
-    cancelWakeupAlarm().catch(err =>
-      console.error('Failed to cancel wakeup alarm:', err)
-    );
-  }
-});
-
-// Notification click handler
-chrome.notifications.onClicked.addListener(async (notificationId) => {
-  if (!notificationId || !notificationId.startsWith('wakeup_')) {
-    return;
-  }
-
-  await chrome.notifications.clear(notificationId);
-
-  // Notification id format: wakeup_<tabId>_<ts>
-  const parts = notificationId.split('_');
-  if (parts.length >= 3) {
-    const tabId = parseInt(parts[1], 10);
-    if (Number.isFinite(tabId)) {
-      await focusTab(tabId);
+export async function reconcileColdStartState() {
+  try {
+    const snoozedTabs = await normalizeSnoozedTabsStorage();
+    if (snoozedTabs.length === 0) {
       return;
     }
+    const existingAlarm = await chrome.alarms.get(WAKEUP_TABS_ALARM_NAME);
+    const earliest = Math.min(...snoozedTabs.map(tab => tab.when));
+    if (!existingAlarm || earliest <= Date.now()) {
+      await scheduleWakeupAlarm('auto');
+    }
+  } catch (error) {
+    console.warn('Cold-start alarm reconciliation failed:', error);
+  }
+}
+
+export async function handleIdleStateChange(state) {
+  if (state === 'locked') {
+    await cancelWakeupAlarm();
+    return;
   }
 
-  // Fallback: open sleeping tabs page.
-  await chrome.tabs.create({
-    url: chrome.runtime.getURL('index.html#options/sleeping-tabs'),
-  });
-});
+  if (state === 'active') {
+    const snoozedTabs = await normalizeSnoozedTabsStorage();
+    if (snoozedTabs.length > 0) {
+      const earliest = Math.min(...snoozedTabs.map(tab => tab.when));
+      if (earliest <= Date.now() + POST_UNLOCK_SETTLE_MS) {
+        await chrome.alarms.clear(WAKEUP_TABS_ALARM_NAME);
+        chrome.alarms.create(WAKEUP_TABS_ALARM_NAME, {
+          when: Date.now() + POST_UNLOCK_SETTLE_MS,
+        });
+      } else {
+        await scheduleWakeupAlarm('auto');
+      }
+    } else {
+      await cancelWakeupAlarm();
+    }
+    await updateBadge();
+  }
+}
 
-async function handleRepeatLastSnooze() {
+export async function handleRepeatLastSnooze() {
   try {
     const snoozedTabs = await normalizeSnoozedTabsStorage();
     const lastSnooze = getMostRecentlySnoozedTab(snoozedTabs);
@@ -275,60 +247,126 @@ async function handleRepeatLastSnooze() {
   }
 }
 
-async function snoozeTab(tab, config) {
+export async function snoozeTab(tab, config) {
   try {
     const { wakeupTime, period, type, closeTab = true } = config || {};
 
-    if (!tab || !tab.url) {
-      return;
-    }
-
-    // Cannot snooze internal/system tabs.
-    if (
-      tab.url.startsWith('chrome://') ||
-      tab.url.startsWith('about:') ||
-      tab.url.startsWith('chrome-extension://')
-    ) {
-      return;
+    if (!tab || !tab.url || !isSnoozeableUrl(tab.url)) {
+      return false;
     }
 
     if (!Number.isFinite(wakeupTime)) {
       throw new Error('Invalid wakeup time');
     }
 
-    const snoozedTabs = await normalizeSnoozedTabsStorage();
-
-    snoozedTabs.push({
-      url: tab.url,
-      title: tab.title || tab.url,
-      favicon: tab.favIconUrl || '',
-      type: type || 'manual',
-      sleepStart: Date.now(),
-      when: wakeupTime,
-      period,
-    });
-
-    await chrome.storage.local.set({
-      [STORAGE_KEY_SNOOZED_TABS]: snoozedTabs,
+    await withStorageLock(async () => {
+      const snoozedTabs = await readAndNormalizeSnoozedTabsUnlocked();
+      snoozedTabs.push({
+        url: tab.url.trim(),
+        title: tab.title || tab.url.trim(),
+        favicon: tab.favIconUrl || '',
+        type: type || 'manual',
+        sleepStart: Date.now(),
+        when: wakeupTime,
+        period,
+      });
+      await writeSnoozedTabsInternal(snoozedTabs);
     });
 
     await scheduleWakeupAlarm('auto');
     await updateBadge();
 
-    if (closeTab) {
+    if (closeTab && typeof tab.id === 'number') {
       try {
         await chrome.tabs.remove(tab.id);
       } catch (removeError) {
         console.warn('Tab may have been closed manually:', removeError);
       }
     }
+
+    return true;
   } catch (error) {
     console.error('Error snoozing tab:', error);
-    throw error; // Re-throw for caller to handle
+    throw error;
   }
 }
 
-async function wakeupReadyTabs() {
+async function openWakingTabsResilient(tabsToOpen) {
+  const openedEntries = [];
+  const failedEntries = [];
+  const createdTabs = [];
+
+  if (tabsToOpen.length === 0) {
+    return { openedEntries, failedEntries, createdTabs };
+  }
+
+  let targetWindowId = null;
+  if (chrome.windows && typeof chrome.windows.getAll === 'function') {
+    try {
+      const normalWindows = await chrome.windows.getAll({
+        windowTypes: ['normal'],
+      });
+      if (Array.isArray(normalWindows) && normalWindows.length > 0) {
+        const focusedWin = normalWindows.find(w => w.focused) || normalWindows[0];
+        targetWindowId = focusedWin.id;
+      }
+    } catch (winErr) {
+      // Fall back to default tabs.create behavior
+    }
+  }
+
+  for (let i = 0; i < tabsToOpen.length; i += 1) {
+    const entry = tabsToOpen[i];
+    if (!isWakeableUrl(entry.url)) {
+      continue;
+    }
+
+    try {
+      if (
+        targetWindowId == null &&
+        chrome.windows &&
+        typeof chrome.windows.create === 'function' &&
+        createdTabs.length === 0
+      ) {
+        const win = await chrome.windows.create({
+          url: entry.url,
+          focused: false,
+          type: 'normal',
+        });
+        targetWindowId = win && typeof win.id === 'number' ? win.id : null;
+        const firstTab =
+          win && Array.isArray(win.tabs) && win.tabs[0]
+            ? win.tabs[0]
+            : { id: undefined, windowId: targetWindowId, url: entry.url };
+        createdTabs.push(firstTab);
+        openedEntries.push(entry);
+        continue;
+      }
+
+      const createProps = {
+        url: entry.url,
+        active: false,
+      };
+      if (typeof targetWindowId === 'number') {
+        createProps.windowId = targetWindowId;
+      }
+
+      const created = await chrome.tabs.create(createProps);
+      if (targetWindowId == null && created && typeof created.windowId === 'number') {
+        targetWindowId = created.windowId;
+      }
+      createdTabs.push(created);
+      openedEntries.push(entry);
+    } catch (error) {
+      console.error('Failed to create waking tab, queuing retry:', error);
+      failedEntries.push(entry);
+    }
+  }
+
+  return { openedEntries, failedEntries, createdTabs };
+}
+
+export async function wakeupReadyTabs() {
   if (wakeupInProgress) {
     return;
   }
@@ -336,64 +374,57 @@ async function wakeupReadyTabs() {
   wakeupInProgress = true;
   try {
     const now = Date.now();
-    if (now <= wakeupThresholdUntil) {
-      return;
-    }
+    const cutoff = now + WAKEUP_COALESCE_WINDOW_MS;
 
-    wakeupThresholdUntil = now + WAKEUP_THRESHOLD_MS;
-
-    let snoozedTabs = await normalizeSnoozedTabsStorage();
-    const settings = await getSettings();
-
-    const readyTabs = snoozedTabs.filter(
-      tab => tab && tab.when <= wakeupThresholdUntil
-    );
+    const { readyTabs, settings } = await withStorageLock(async () => {
+      const currentTabs = await readAndNormalizeSnoozedTabsUnlocked();
+      const currentSettings = await getSettings();
+      const due = currentTabs.filter(tab => tab && tab.when <= cutoff);
+      return { readyTabs: due, settings: currentSettings };
+    });
 
     if (readyTabs.length === 0) {
       return;
     }
 
-    // Remove waking tabs from storage first, to avoid double wakeups.
-    snoozedTabs = snoozedTabs.filter(
-      tab => !readyTabs.some(ready => isSameSnooze(ready, tab))
-    );
+    const { openedEntries, failedEntries, createdTabs } =
+      await openWakingTabsResilient(readyTabs);
 
-    // Resnooze periodic tabs.
-    for (const tab of readyTabs) {
-      if (!tab.period) {
-        continue;
+    await withStorageLock(async () => {
+      const latestTabs = await readAndNormalizeSnoozedTabsUnlocked();
+      const remaining = latestTabs.filter(
+        tab => !readyTabs.some(ready => isSameSnoozeEntry(ready, tab))
+      );
+
+      for (const tab of openedEntries) {
+        if (!tab.period) {
+          continue;
+        }
+        try {
+          const nextWakeupTime = calcNextOccurrenceForPeriod(tab.period).getTime();
+          remaining.push({
+            ...tab,
+            when: nextWakeupTime,
+          });
+        } catch (error) {
+          console.error('Failed to reschedule periodic tab:', error);
+        }
       }
-      try {
-        const nextWakeupTime = calcNextOccurrenceForPeriod(tab.period).getTime();
-        snoozedTabs.push({
-          ...tab,
-          when: nextWakeupTime,
+
+      const retryWhen = Date.now() + WAKEUP_RETRY_DELAY_MS;
+      for (const failedTab of failedEntries) {
+        remaining.push({
+          ...failedTab,
+          when: Math.max(failedTab.when, retryWhen),
         });
-      } catch (error) {
-        console.error('Failed to reschedule periodic tab:', error);
       }
-    }
 
-    await chrome.storage.local.set({
-      [STORAGE_KEY_SNOOZED_TABS]: snoozedTabs,
+      await writeSnoozedTabsInternal(remaining);
     });
-
-    const createdTabs = [];
-    for (const tab of readyTabs) {
-      try {
-        const created = await chrome.tabs.create({
-          url: tab.url,
-          active: false,
-        });
-        createdTabs.push(created);
-      } catch (error) {
-        console.error('Failed to create tab:', error);
-      }
-    }
 
     await updateBadge();
 
-    if (settings.showNotifications) {
+    if (openedEntries.length > 0 && settings.showNotifications) {
       const firstTabId = createdTabs[0]?.id;
       const notificationId =
         typeof firstTabId === 'number'
@@ -405,8 +436,8 @@ async function wakeupReadyTabs() {
         iconUrl: 'images/extension_icon_128.png',
         title:
           'Tab Snooze woke up ' +
-          (readyTabs.length > 1 ? `${readyTabs.length} tabs` : 'a tab'),
-        message: buildWakeupMessage(readyTabs),
+          (openedEntries.length > 1 ? `${openedEntries.length} tabs` : 'a tab'),
+        message: buildWakeupMessage(openedEntries),
       });
 
       if (settings.playNotificationSound) {
@@ -422,28 +453,28 @@ async function wakeupReadyTabs() {
   }
 }
 
-async function scheduleWakeupAlarm(when) {
-  await cancelWakeupAlarm();
-
-  if (when === '1min') {
-    chrome.alarms.create(WAKEUP_TABS_ALARM_NAME, {
-      when: Date.now() + WAKEUP_THRESHOLD_MS,
-    });
-    return;
-  }
-
+export async function scheduleWakeupAlarm(when) {
   const snoozedTabs = await normalizeSnoozedTabsStorage();
   if (snoozedTabs.length === 0) {
+    await cancelWakeupAlarm();
     return;
   }
 
-  const alarmTime = Math.min(...snoozedTabs.map(tab => tab.when));
+  let alarmTime;
+  if (when === '1min') {
+    alarmTime = Date.now() + WAKEUP_RETRY_DELAY_MS;
+  } else {
+    const earliest = Math.min(...snoozedTabs.map(tab => tab.when));
+    alarmTime = Math.max(earliest, Date.now() + 500);
+  }
+
+  await cancelWakeupAlarm();
   chrome.alarms.create(WAKEUP_TABS_ALARM_NAME, {
     when: alarmTime,
   });
 }
 
-async function cancelWakeupAlarm() {
+export async function cancelWakeupAlarm() {
   await chrome.alarms.clear(WAKEUP_TABS_ALARM_NAME);
 }
 
@@ -468,10 +499,6 @@ function getMostRecentlySnoozedTab(snoozedTabs) {
   )[0];
 }
 
-function isSameSnooze(a, b) {
-  return a && b && a.url === b.url && a.when === b.when;
-}
-
 function buildWakeupMessage(tabs) {
   const MAX_LINES = 10;
   const lines = tabs
@@ -491,7 +518,7 @@ async function getSettings() {
   };
 }
 
-async function updateBadge() {
+export async function updateBadge() {
   const [settings, snoozedTabs] = await Promise.all([
     getSettings(),
     normalizeSnoozedTabsStorage(),
@@ -506,8 +533,6 @@ async function updateBadge() {
     const count = snoozedTabs.filter(tab => tab.when <= endOfToday.getTime())
       .length;
     text = String(count);
-  } else {
-    text = '';
   }
 
   if (text === '0') {
@@ -518,19 +543,37 @@ async function updateBadge() {
   await chrome.action.setBadgeText({ text });
 }
 
-async function playWakeupSound() {
+async function ensureOffscreenDocument() {
+  if (await chrome.offscreen.hasDocument()) {
+    return;
+  }
+
+  if (!offscreenCreatePromise) {
+    offscreenCreatePromise = chrome.offscreen
+      .createDocument({
+        url: 'offscreen.html',
+        reasons: ['AUDIO_PLAYBACK'],
+        justification: 'Play Tab Snooze notification sounds.',
+      })
+      .catch(err => {
+        if (!String(err && err.message ? err.message : err).includes('single offscreen')) {
+          throw err;
+        }
+      })
+      .finally(() => {
+        offscreenCreatePromise = null;
+      });
+  }
+
+  await offscreenCreatePromise;
+}
+
+export async function playWakeupSound() {
   if (!chrome.offscreen) {
     return;
   }
 
-  const hasDoc = await chrome.offscreen.hasDocument();
-  if (!hasDoc) {
-    await chrome.offscreen.createDocument({
-      url: 'offscreen.html',
-      reasons: ['AUDIO_PLAYBACK'],
-      justification: 'Play Tab Snooze notification sounds.',
-    });
-  }
+  await ensureOffscreenDocument();
 
   await chrome.runtime.sendMessage({
     target: 'offscreen',
@@ -539,4 +582,105 @@ async function playWakeupSound() {
   });
 }
 
-console.log('Tab Snooze service worker loaded');
+export function registerBackgroundListeners() {
+  if (typeof chrome === 'undefined' || !chrome.runtime) {
+    return;
+  }
+
+  chrome.runtime.onInstalled.addListener(async details => {
+    console.log('Tab Snooze installed/updated:', details.reason);
+    await initBackgroundState();
+  });
+
+  chrome.runtime.onStartup.addListener(async () => {
+    await initBackgroundState();
+  });
+
+  chrome.commands.onCommand.addListener(async command => {
+    switch (command) {
+      case '_execute_action':
+        break;
+      case 'new_todo_page':
+        await chrome.tabs.create({
+          url: chrome.runtime.getURL('index.html#todo'),
+        });
+        break;
+      case 'open_snoozed_list':
+        await chrome.tabs.create({
+          url: chrome.runtime.getURL('index.html#options/sleeping-tabs'),
+        });
+        break;
+      case 'repeat_last_snooze':
+        await handleRepeatLastSnooze();
+        break;
+      default:
+        console.log('Unknown command:', command);
+    }
+  });
+
+  chrome.action.onClicked.addListener(async tab => {
+    console.log('Action clicked for tab:', tab && tab.title);
+  });
+
+  chrome.alarms.onAlarm.addListener(async alarm => {
+    if (alarm && alarm.name === WAKEUP_TABS_ALARM_NAME) {
+      await wakeupReadyTabs();
+      await scheduleWakeupAlarm('auto');
+    }
+  });
+
+  chrome.storage.onChanged.addListener((changes, namespace) => {
+    if (namespace !== 'local') {
+      return;
+    }
+
+    const snoozedTabsChanged = Boolean(changes[STORAGE_KEY_SNOOZED_TABS]);
+    const settingsChanged = Boolean(changes[STORAGE_KEY_SETTINGS]);
+
+    if (snoozedTabsChanged && internalStorageWrites === 0) {
+      normalizeSnoozedTabsStorage()
+        .then(() => scheduleWakeupAlarm('auto'))
+        .catch(err => console.error('Failed to sync alarms:', err));
+    }
+
+    if ((snoozedTabsChanged && internalStorageWrites === 0) || settingsChanged) {
+      updateBadge().catch(err =>
+        console.error('Failed to update badge:', err)
+      );
+    }
+  });
+
+  chrome.idle.onStateChanged.addListener(state => {
+    handleIdleStateChange(state).catch(err =>
+      console.error('Failed to handle idle state change:', err)
+    );
+  });
+
+  chrome.notifications.onClicked.addListener(async notificationId => {
+    if (!notificationId || !notificationId.startsWith('wakeup_')) {
+      return;
+    }
+
+    await chrome.notifications.clear(notificationId);
+
+    const parts = notificationId.split('_');
+    if (parts.length >= 3) {
+      const tabId = parseInt(parts[1], 10);
+      if (Number.isFinite(tabId)) {
+        await focusTab(tabId);
+        return;
+      }
+    }
+
+    await chrome.tabs.create({
+      url: chrome.runtime.getURL('index.html#options/sleeping-tabs'),
+    });
+  });
+
+  reconcileColdStartState();
+}
+
+if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
+  registerBackgroundListeners();
+  console.log('Tab Snooze service worker loaded');
+}

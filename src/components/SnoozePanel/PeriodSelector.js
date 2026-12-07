@@ -48,8 +48,8 @@ export default class PeriodSelector extends Component<Props, State> {
       ],
     };
 
-    // auto select current day in the week
-    this.state.selectedWeekdays[dayjs().weekday()] = true;
+    // auto select current day in the week (0=Sunday..6=Saturday matching WEEKDAYS & period.js)
+    this.state.selectedWeekdays[dayjs().day()] = true;
   }
 
   onSnoozeClicked() {

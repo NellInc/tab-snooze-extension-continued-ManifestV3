@@ -41,17 +41,12 @@ function markBuildAsBeta() {
 
   manifestJson.name = 'Tab Snooze (Beta Channel)';
   manifestJson.short_name = 'Tab Snooze Beta';
+  manifestJson.icons = manifestJson.icons || {};
   manifestJson.icons['128'] = 'images/beta_extension_icon_128.png';
-  // fs.copySync(icon, oldicon);
 
-  fs.writeFile(
+  fs.writeFileSync(
     MANIFEST_PATH,
-    JSON.stringify(manifestJson, null, 2),
-    function(err) {
-      if (err) {
-        return console.log(err);
-      }
-    }
+    JSON.stringify(manifestJson, null, 2)
   );
 }
 

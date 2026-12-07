@@ -36,12 +36,21 @@ export default class DateSelector extends Component<Props, State> {
     const { onDateSelected } = this.props;
     const { selectedDate, selectedHour } = this.state;
 
-    // combine date + time, and handle minutes (e.g. 9.5 => 09:30)
-    const selectedDateTime = dayjs(selectedDate)
-      .hour(selectedHour)
-      .minutes(selectedHour % 1 ? 30 : 0)
-      .toDate();
-    onDateSelected(selectedDateTime);
+    // combine date + time, and handle half-hour increments cleanly (e.g. 9.5 => 09:30:00.000)
+    const wholeHour = Math.floor(selectedHour);
+    const mins = Math.round((selectedHour - wholeHour) * 60);
+    let selectedMoment = dayjs(selectedDate)
+      .hour(wholeHour)
+      .minute(mins)
+      .second(0)
+      .millisecond(0);
+
+    const minFuture = dayjs().add(1, 'minute');
+    if (selectedMoment.isBefore(minFuture)) {
+      selectedMoment = minFuture;
+    }
+
+    onDateSelected(selectedMoment.toDate());
   }
 
   render() {

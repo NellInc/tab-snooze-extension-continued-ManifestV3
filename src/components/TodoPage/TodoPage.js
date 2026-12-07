@@ -44,9 +44,18 @@ export default class TodoPage extends Component<Props, State> {
     const { text } = this.state;
 
     if (!text) {
-      this.todoTextRef.current.focus();
+      if (this.todoTextRef.current) {
+        this.todoTextRef.current.focus();
+      }
 
       track(EVENTS.NEW_TODO);
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.updateUrlTimer) {
+      clearTimeout(this.updateUrlTimer);
+      this.updateUrlTimer = null;
     }
   }
 
@@ -73,29 +82,27 @@ export default class TodoPage extends Component<Props, State> {
   getTextAndColorFromUrl() {
     const { location } = this.props;
 
-    const params = new URLSearchParams(location.search);
-    let text = params.get('text');
+    const params = new URLSearchParams((location && location.search) || '');
+    const rawText = params.get('text') || '';
+    const sanitizedText = sanitizeHtml(rawText.replace(/_/g, ' '), {
+      allowedTags: [],
+      allowedAttributes: {},
+    });
     const colorIndexStr = params.get('color');
 
-    let colorIndex;
+    let colorIndex =
+      colorIndexStr != null ? parseInt(colorIndexStr, 10) : NaN;
 
-    if (!colorIndexStr) {
-      // random a new color
+    if (
+      !Number.isInteger(colorIndex) ||
+      colorIndex < 0 ||
+      colorIndex >= TODO_COLORS.length
+    ) {
       colorIndex = randomColorIndex();
-
-      this.updateAddressBar(text || '', colorIndex);
-    } else {
-      colorIndex = parseInt(colorIndexStr);
+      this.updateAddressBar(sanitizedText, colorIndex);
     }
 
-    if (!text) {
-      text = '';
-    }
-
-    // replace '_' with spaces
-    text = text.replace(/_/g, ' ');
-
-    return { text, colorIndex };
+    return { text: sanitizedText, colorIndex };
   }
 
   changeColor() {
@@ -110,7 +117,7 @@ export default class TodoPage extends Component<Props, State> {
 
   setTextAndColor(text: string, colorIndex: number) {
     // remove styling and <br>/<div> from contenteditable
-    text = sanitizeHtml(text, { allowedTags: [] });
+    text = sanitizeHtml(text, { allowedTags: [], allowedAttributes: {} });
 
     this.setState({ text, colorIndex });
 
