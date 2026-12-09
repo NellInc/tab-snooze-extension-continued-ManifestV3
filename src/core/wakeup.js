@@ -10,13 +10,18 @@ import {
 } from './utils';
 import { getSettings } from './settings';
 import { playAudio, SOUND_NOTIFICATION } from './audio';
-import { resnoozePeriodicTab } from './snooze';
+import { calcNextOccurrenceForPeriod } from './period';
+import { beginWaking, finishWaking } from './wakingTabs';
 // import bugsnag from '../bugsnag';
 
 // Adding chrome manually to global scope, for ESLint
 /* global chrome */
 
 const WAKEUP_TABS_ALARM_NAME = 'WAKEUP_TABS_ALARM';
+
+// A waking mark older than this is from an interrupted wakeup; matches the
+// one-minute wakeup threshold below and WAKEUP_THRESHOLD_MS in backgroundMain.
+const WAKING_STALE_MS = 60 * 1000;
 
 /*
     This timestamp prevents several alarms from going off at the same
@@ -52,7 +57,9 @@ export async function deleteSnoozedTabs(
 }
 
 /*
-    Create tabs, notify user, and delete from storage
+    Create tabs, then delete them from storage. While a tab is being
+    created its entry stays in storage marked as waking (see wakingTabs.js),
+    so a failed create keeps the tab and the background worker skips it.
 */
 export async function wakeupTabs(
   tabsToWakeUp: Array<SnoozedTab>,
@@ -60,22 +67,37 @@ export async function wakeupTabs(
 ): Promise<Array<ChromeTab>> {
   console.log(`Waking up ${tabsToWakeUp.length} tabs`);
 
-  // delete waking tabs from storage
-  await deleteSnoozedTabs(tabsToWakeUp);
-
-  // Reschedule repeated tabs, if any
-  const periodicTabs = tabsToWakeUp.filter(tab => tab.period);
-  for (let tab of periodicTabs) {
-    await resnoozePeriodicTab(tab);
+  // Mark waking tabs (rescheduling repeated ones) instead of deleting them.
+  const { tabs: markedTabs, waking } = beginWaking(
+    await getSnoozedTabs(),
+    tabsToWakeUp,
+    Date.now(),
+    WAKING_STALE_MS,
+    calcNextOccurrenceForPeriod
+  );
+  if (waking.length === 0) {
+    return [];
   }
+  await saveSnoozedTabs(markedTabs);
+
+  // re-create tabs
+  const results = await Promise.allSettled(
+    waking.map(tab => createTabs([tab], makeActive))
+  );
+  const created = results.map(result => result.status === 'fulfilled');
+  results
+    .filter(result => result.status === 'rejected')
+    .forEach(result => console.error('Failed to create tab:', result.reason));
+
+  // delete created tabs from storage; failed ones stay snoozed
+  await saveSnoozedTabs(finishWaking(await getSnoozedTabs(), waking, created));
 
   // schedule wakeup for next tabs in list
   await scheduleWakeupAlarm('auto');
 
-  // re-create tabs
-  const createdTabs = await createTabs(tabsToWakeUp, makeActive);
-
-  return createdTabs;
+  return results
+    .filter(result => result.status === 'fulfilled')
+    .map(result => result.value[0]);
 }
 
 export async function wakeupReadyTabs() {

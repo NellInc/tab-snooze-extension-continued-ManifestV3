@@ -5,6 +5,7 @@
 /* global chrome */
 
 import { calcNextOccurrenceForPeriod } from './period';
+import { beginWaking, finishWaking, isWaking, markCreated } from './wakingTabs';
 
 const STORAGE_KEY_SNOOZED_TABS = 'snoozedTabs';
 const STORAGE_KEY_SETTINGS = 'settings';
@@ -349,49 +350,86 @@ async function wakeupReadyTabs() {
       tab => tab && tab.when <= wakeupThresholdUntil
     );
 
-    if (readyTabs.length === 0) {
+    // Mark waking tabs in storage (not remove them), to avoid double wakeups
+    // without losing a tab whose create fails or whose worker is killed.
+    // A mark older than WAKEUP_THRESHOLD_MS is from a killed worker and is
+    // woken again here (see wakingTabs.js).
+    // A stale mark with no recorded tab id: the worker may have died between
+    // the create and its record, so a tab already open at that url counts.
+    let openUrls = new Set();
+    if (
+      readyTabs.some(
+        tab =>
+          typeof tab.wakingSince === 'number' &&
+          tab.wakingTabId == null &&
+          !isWaking(tab, now, WAKEUP_THRESHOLD_MS)
+      )
+    ) {
+      try {
+        const open = await chrome.tabs.query({});
+        openUrls = new Set(open.flatMap(tab => [tab.url, tab.pendingUrl]));
+      } catch (error) {
+        console.error('Could not list open tabs; waking stale tabs again:', error);
+      }
+    }
+
+    const { tabs: markedTabs, waking, delivered } = beginWaking(
+      snoozedTabs,
+      readyTabs,
+      now,
+      WAKEUP_THRESHOLD_MS,
+      calcNextOccurrenceForPeriod,
+      tab => openUrls.has(tab.url)
+    );
+
+    if (waking.length === 0 && delivered.length === 0) {
       return;
     }
 
-    // Remove waking tabs from storage first, to avoid double wakeups.
-    snoozedTabs = snoozedTabs.filter(
-      tab => !readyTabs.some(ready => isSameSnooze(ready, tab))
-    );
-
-    // Resnooze periodic tabs.
-    for (const tab of readyTabs) {
-      if (!tab.period) {
-        continue;
-      }
-      try {
-        const nextWakeupTime = calcNextOccurrenceForPeriod(tab.period).getTime();
-        snoozedTabs.push({
-          ...tab,
-          when: nextWakeupTime,
-        });
-      } catch (error) {
-        console.error('Failed to reschedule periodic tab:', error);
-      }
-    }
-
     await chrome.storage.local.set({
-      [STORAGE_KEY_SNOOZED_TABS]: snoozedTabs,
+      [STORAGE_KEY_SNOOZED_TABS]: markedTabs,
     });
 
     const createdTabs = [];
-    for (const tab of readyTabs) {
+    const created = [];
+    for (const tab of waking) {
       try {
-        const created = await chrome.tabs.create({
+        const createdTab = await chrome.tabs.create({
           url: tab.url,
           active: false,
         });
-        createdTabs.push(created);
+        createdTabs.push(createdTab);
+        created.push(true);
+        // One write, so a worker killed before finishWaking does not open it twice.
+        try {
+          await chrome.storage.local.set({
+            [STORAGE_KEY_SNOOZED_TABS]: markCreated(
+              await normalizeSnoozedTabsStorage(),
+              tab,
+              createdTab?.id
+            ),
+          });
+        } catch (error) {
+          console.error('Failed to record the woken tab:', error);
+        }
       } catch (error) {
-        console.error('Failed to create tab:', error);
+        console.error('Failed to create tab, will retry:', error);
+        created.push(false);
       }
     }
 
+    // Re-read: the options page may have changed storage meanwhile.
+    snoozedTabs = await normalizeSnoozedTabsStorage();
+    await chrome.storage.local.set({
+      [STORAGE_KEY_SNOOZED_TABS]: finishWaking(snoozedTabs, waking, created),
+    });
+
     await updateBadge();
+
+    const wokenTabs = waking.filter((tab, index) => created[index]);
+    if (wokenTabs.length === 0) {
+      return;
+    }
 
     if (settings.showNotifications) {
       const firstTabId = createdTabs[0]?.id;
@@ -405,8 +443,8 @@ async function wakeupReadyTabs() {
         iconUrl: 'images/extension_icon_128.png',
         title:
           'Tab Snooze woke up ' +
-          (readyTabs.length > 1 ? `${readyTabs.length} tabs` : 'a tab'),
-        message: buildWakeupMessage(readyTabs),
+          (wokenTabs.length > 1 ? `${wokenTabs.length} tabs` : 'a tab'),
+        message: buildWakeupMessage(wokenTabs),
       });
 
       if (settings.playNotificationSound) {
@@ -466,10 +504,6 @@ function getMostRecentlySnoozedTab(snoozedTabs) {
   return [...snoozedTabs].sort(
     (tabA, tabB) => tabB.sleepStart - tabA.sleepStart
   )[0];
-}
-
-function isSameSnooze(a, b) {
-  return a && b && a.url === b.url && a.when === b.when;
 }
 
 function buildWakeupMessage(tabs) {
